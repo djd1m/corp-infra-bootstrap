@@ -21,6 +21,7 @@ import tempfile
 ROOT = Path('/etc/corp-infra/node-config')
 MACHINE = Path('/etc/machine-id')
 STATE = Path('/var/lib/corp-infra/state.json')
+LEGACY_ROOT = Path('/opt/corp-infra')
 REPOS = ('bootstrap', 'security', 'vpn-proxy', 'backup', 'ent-infra', 'pop-agents')
 PROFILES = ('ordinary-worker-v1', 'ordinary-worker-small-v1')
 TEMPLATE_SHA256 = '5b271713bb564d70213b0eec321cbd91aaf10a602a70c1f89036c6649dac9698'
@@ -231,7 +232,52 @@ def publish_no_replace(source, destination):
         raise Invalid()
 
 
-def prepare(plan, template, check, root=ROOT, machine=MACHINE, state=STATE, owner=0):
+def pristine_legacy_layout(prod, legacy_root=LEGACY_ROOT, owner=0):
+    """External first-use must not make an existing checkout policy disappear.
+
+    Inspect metadata/public policy only; never follow links or read ciphertext,
+    identities or decrypted credentials. The production CLI cannot override the
+    canonical checkout root. An existing deployment requires migration review.
+    """
+    if not os.path.lexists(legacy_root):
+        return
+    ancestors(legacy_root, owner)
+    for repo in REPOS:
+        folder = legacy_root / repo
+        if not os.path.lexists(folder):
+            continue
+        ancestors(folder, owner)
+        def scan_error(error):
+            raise error
+        for base, directories, files in os.walk(folder, followlinks=False, onerror=scan_error):
+            ancestors(Path(base), owner)
+            for name in directories:
+                path = Path(base) / name
+                if path.is_symlink():
+                    raise Invalid()
+            for name in files:
+                path = Path(base) / name
+                if path.is_symlink() or re.search(r'\.enc\.(env|yaml|json|conf)$', name):
+                    raise Invalid()
+    policy = legacy_root / 'security/.sops.yaml'
+    if os.path.lexists(policy):
+        text = read_protected(policy, owner, public=True)
+        roles = re.findall(r'^# corp-infra-recipient: (\S+) (\S+)$', text, re.M)
+        if len(roles) != 3 or len(dict(roles)) != 3:
+            raise Invalid()
+        roles = dict(roles)
+        if (set(roles) != {'prod', 'ci', 'break-glass'} or
+                roles['ci'] != '<ci-recipient>' or
+                roles['break-glass'] != '<break-glass-recipient>' or
+                roles['prod'] not in ('<prod-recipient>', prod)):
+            raise Invalid()
+        normalized = text.replace(prod, '<prod-recipient>')
+        if hashlib.sha256(normalized.encode()).hexdigest() != TEMPLATE_SHA256:
+            raise Invalid()
+
+
+def prepare(plan, template, check, root=ROOT, machine=MACHINE, state=STATE, owner=0,
+            legacy_root=LEGACY_ROOT):
     value = json_object(read_protected(plan, owner))
     has_mode = 'secrets_policy_mode' in value
     mode = value.pop('secrets_policy_mode', None)
@@ -284,6 +330,8 @@ def prepare(plan, template, check, root=ROOT, machine=MACHINE, state=STATE, owne
                                or any(roles.get(role) != item for role, item in expected_roles.items()))) or (mode is not None and roles != expected_roles):
             raise Invalid()
         return
+    if mode is not None:
+        pristine_legacy_layout(prod, legacy_root, owner)
     if check:
         return
     temporary = Path(tempfile.mkdtemp(prefix='.node-config-', dir=root.parent))

@@ -1,5 +1,12 @@
 # Explicit single-prod escrow node configuration
 
+First schema-v2 preparation also inventories the real canonical
+`/opt/corp-infra` checkout set. Existing ciphertext, symlinked trees, unreadable
+inventory, assigned legacy CI/BG roles or public-policy drift refuse publication;
+preparing an empty external tree must never hide an existing deployment. Use a
+reviewed migration for such hosts. The CLI has no legacy-root override. Repeat
+preparation of an already valid matching external layout remains idempotent.
+
 The legacy plan/template contract remains unchanged. For an explicitly chosen
 worker without CI or a separate recovery identity, use schema_version2 and
 `secrets_policy_mode: prod-escrow-no-ci-v1`; recipients must be exactly

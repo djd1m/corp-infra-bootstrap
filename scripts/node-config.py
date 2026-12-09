@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Resolve protected host config outside immutable source bundles.
 
-Only prepare --yes writes. No private key, authentication or decrypted secret
-is read or generated. Fail closed if an external layout exists but is invalid.
+Only prepare --yes writes. Python never reads a private key, authentication or
+decrypted secret. Explicit adoption checks the installed identity through the
+age-keygen binary; it never generates or copies an identity. Fail closed if an
+external layout exists but is invalid.
 The /etc/corp-infra parent must already be a trusted root-owned directory with
 no group/world write permission; prepare never creates that parent implicitly.
 """
@@ -15,6 +17,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 
@@ -22,6 +25,8 @@ ROOT = Path('/etc/corp-infra/node-config')
 MACHINE = Path('/etc/machine-id')
 STATE = Path('/var/lib/corp-infra/state.json')
 LEGACY_ROOT = Path('/opt/corp-infra')
+AGE_KEY = Path('/root/.config/sops/age/keys.txt')
+AGE_KEYGEN = Path('/usr/bin/age-keygen')
 REPOS = ('bootstrap', 'security', 'vpn-proxy', 'backup', 'ent-infra', 'pop-agents')
 PROFILES = ('ordinary-worker-v1', 'ordinary-worker-small-v1')
 TEMPLATE_SHA256 = '5b271713bb564d70213b0eec321cbd91aaf10a602a70c1f89036c6649dac9698'
@@ -232,14 +237,17 @@ def publish_no_replace(source, destination):
         raise Invalid()
 
 
-def pristine_legacy_layout(prod, legacy_root=LEGACY_ROOT, owner=0):
+def pristine_legacy_layout(prod, legacy_root=LEGACY_ROOT, owner=0, adopt_existing=False):
     """External first-use must not make an existing checkout policy disappear.
 
     Inspect metadata/public policy only; never follow links or read ciphertext,
     identities or decrypted credentials. The production CLI cannot override the
-    canonical checkout root. An existing deployment requires migration review.
+    canonical checkout root. Adoption is a separate explicit public-only path:
+    the exact selected policy may move, but no existing secret data may hide.
     """
     if not os.path.lexists(legacy_root):
+        if adopt_existing:
+            raise Invalid()
         return
     ancestors(legacy_root, owner)
     for repo in REPOS:
@@ -259,9 +267,23 @@ def pristine_legacy_layout(prod, legacy_root=LEGACY_ROOT, owner=0):
                 path = Path(base) / name
                 if path.is_symlink() or re.search(r'\.enc\.(env|yaml|json|conf)$', name):
                     raise Invalid()
+                if adopt_existing:
+                    info = path.lstat()
+                    if (not stat.S_ISREG(info.st_mode) or info.st_uid not in (0, owner)
+                            or info.st_mode & 0o022 or info.st_nlink != 1):
+                        raise Invalid()
+                    # This bounded migration does not import any secret data.
+                    # Empty Git placeholders are the sole supported exception.
+                    if 'secrets' in path.relative_to(folder).parts[:-1] and (
+                            name != '.gitkeep' or info.st_size != 0):
+                        raise Invalid()
     policy = legacy_root / 'security/.sops.yaml'
     if os.path.lexists(policy):
         text = read_protected(policy, owner, public=True)
+        if adopt_existing:
+            if policy_roles(text) != {'prod': prod}:
+                raise Invalid()
+            return text
         roles = re.findall(r'^# corp-infra-recipient: (\S+) (\S+)$', text, re.M)
         if len(roles) != 3 or len(dict(roles)) != 3:
             raise Invalid()
@@ -274,14 +296,44 @@ def pristine_legacy_layout(prod, legacy_root=LEGACY_ROOT, owner=0):
         normalized = text.replace(prod, '<prod-recipient>')
         if hashlib.sha256(normalized.encode()).hexdigest() != TEMPLATE_SHA256:
             raise Invalid()
+    elif adopt_existing:
+        raise Invalid()
+
+
+def existing_identity_recipient(key=AGE_KEY, keygen=AGE_KEYGEN, owner=0):
+    """Only age-keygen opens the private identity; Python inspects metadata."""
+    before = protected(key, owner=owner)
+    if not 0 < before.st_size <= 4096:
+        raise Invalid()
+    ancestors(keygen.parent, owner)
+    info = keygen.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid not in (0, owner)
+            or info.st_mode & 0o022 or not info.st_mode & 0o111):
+        raise Invalid()
+    try:
+        result = subprocess.run([str(keygen), '-y', str(key)],
+                                env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8'},
+                                capture_output=True, text=True, timeout=10,
+                                check=False)
+    except (subprocess.TimeoutExpired, UnicodeError):
+        raise Invalid() from None
+    if result.returncode or len(result.stdout) > 1024:
+        raise Invalid()
+    after = protected(key, owner=owner)
+    if any(getattr(before, field) != getattr(after, field)
+           for field in ('st_dev', 'st_ino', 'st_size', 'st_mtime_ns', 'st_ctime_ns')):
+        raise Invalid()
+    return recipient(result.stdout.strip())
 
 
 def prepare(plan, template, check, root=ROOT, machine=MACHINE, state=STATE, owner=0,
-            legacy_root=LEGACY_ROOT):
+            legacy_root=LEGACY_ROOT, adopt_existing=False, key=AGE_KEY, keygen=AGE_KEYGEN):
     value = json_object(read_protected(plan, owner))
     has_mode = 'secrets_policy_mode' in value
     mode = value.pop('secrets_policy_mode', None)
     if has_mode and mode != PROD_ESCROW_MODE:
+        raise Invalid()
+    if adopt_existing and mode != PROD_ESCROW_MODE:
         raise Invalid()
     if set(value) != IDENTITY_FIELDS | {'recipients'}:
         raise Invalid()
@@ -321,6 +373,8 @@ def prepare(plan, template, check, root=ROOT, machine=MACHINE, state=STATE, owne
             raise Invalid()
         seeded = text.replace('<prod-recipient>', prod)
         policy_roles(seeded)
+    if adopt_existing and existing_identity_recipient(key, keygen, owner) != prod:
+        raise Invalid()
     ancestors(root.parent, owner)
     if os.path.lexists(root):
         if validate_layout(root, machine, state, owner) != value:
@@ -331,7 +385,9 @@ def prepare(plan, template, check, root=ROOT, machine=MACHINE, state=STATE, owne
             raise Invalid()
         return
     if mode is not None:
-        pristine_legacy_layout(prod, legacy_root, owner)
+        legacy_policy = pristine_legacy_layout(prod, legacy_root, owner, adopt_existing)
+        if adopt_existing and legacy_policy != seeded:
+            raise Invalid()
     if check:
         return
     temporary = Path(tempfile.mkdtemp(prefix='.node-config-', dir=root.parent))
@@ -348,6 +404,10 @@ def prepare(plan, template, check, root=ROOT, machine=MACHINE, state=STATE, owne
                 stream.flush()
                 os.fsync(stream.fileno())
         validate_layout(temporary, machine, state, owner)
+        # Recheck source/public identity binding immediately before publication.
+        if adopt_existing and (pristine_legacy_layout(prod, legacy_root, owner, True) != seeded
+                               or existing_identity_recipient(key, keygen, owner) != prod):
+            raise Invalid()
         # Flush the complete tree before publication, then the naming parent.
         for base, _, _ in os.walk(temporary, topdown=False):
             sync_directory(Path(base))
@@ -376,6 +436,8 @@ def main():
     init = actions.add_parser('prepare')
     init.add_argument('--plan', required=True, type=Path)
     init.add_argument('--source-policy', required=True, type=Path)
+    init.add_argument('--adopt-existing-prod-policy', action='store_true',
+                      help='explicit public-only migration; refuses existing secret data')
     mode = init.add_mutually_exclusive_group(required=True)
     mode.add_argument('--check', action='store_true')
     mode.add_argument('--yes', action='store_true')
@@ -386,7 +448,8 @@ def main():
         if args.action == 'path':
             print(resolve(args.repo, args.relative, args.legacy))
         elif args.action == 'prepare':
-            prepare(args.plan, args.source_policy, args.check)
+            prepare(args.plan, args.source_policy, args.check,
+                    adopt_existing=args.adopt_existing_prod_policy)
         else:
             payload = sys.stdin.buffer.read(65537)
             if len(payload) > 65536:

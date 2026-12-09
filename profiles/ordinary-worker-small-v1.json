@@ -41,7 +41,8 @@
             "authenticationmethods": "publickey",
             "pubkeyauthentication": "yes"
           }
-        }
+        },
+        "perimeter_policy": "worker-ssh-tailscale-v1"
       }
     },
     {

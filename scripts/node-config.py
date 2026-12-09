@@ -33,6 +33,8 @@ TEMPLATE_SHA256 = '5b271713bb564d70213b0eec321cbd91aaf10a602a70c1f89036c6649dac9
 EXTERNAL_POLICY_SHA256 = '83f4677114c4a5700a9cc7db2e5013e5ff564f6cbfc68ec63d27144f7f3434a4'
 PROD_ESCROW_MODE = 'prod-escrow-no-ci-v1'
 PROD_ESCROW_POLICY_SHA256 = '11f6b255f4439cf8232164a27abb5d7466c13d382c86fb9c8006d51198c7e025'
+# Public security/secrets documentation from commit a560d350bb94ff74f377f47317280061e69bcf70.
+SECURITY_SECRETS_README_SHA256 = 'a75660a82bef5e299edf7f7826df3f50124f87e83861fc98b25f41432f45d0ca'
 IDENTITY_FIELDS = {'schema_version', 'node_id', 'machine_id', 'profile'}
 
 
@@ -273,10 +275,17 @@ def pristine_legacy_layout(prod, legacy_root=LEGACY_ROOT, owner=0, adopt_existin
                             or info.st_mode & 0o022 or info.st_nlink != 1):
                         raise Invalid()
                     # This bounded migration does not import any secret data.
-                    # Empty Git placeholders are the sole supported exception.
-                    if 'secrets' in path.relative_to(folder).parts[:-1] and (
-                            name != '.gitkeep' or info.st_size != 0):
-                        raise Invalid()
+                    # Permit empty placeholders and one pinned public document,
+                    # never arbitrary README/template/credential contents.
+                    relative = path.relative_to(folder).parts
+                    if 'secrets' in relative[:-1]:
+                        empty = name == '.gitkeep' and info.st_size == 0
+                        public_doc = (repo == 'security' and relative == ('secrets', 'README.md')
+                                      and hashlib.sha256(read_protected(path, owner, public=True)
+                                                         .encode()).hexdigest()
+                                      == SECURITY_SECRETS_README_SHA256)
+                        if not empty and not public_doc:
+                            raise Invalid()
     policy = legacy_root / 'security/.sops.yaml'
     if os.path.lexists(policy):
         text = read_protected(policy, owner, public=True)

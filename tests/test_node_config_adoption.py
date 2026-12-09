@@ -149,6 +149,20 @@ class ExistingProdPolicyAdoption(unittest.TestCase):
         (folder / '.gitkeep').touch(mode=0o600)
         self.prepare()
 
+    def test_only_exact_pinned_security_public_document_is_allowed(self):
+        folder = self.legacy_root / 'security/secrets'
+        folder.mkdir(mode=0o700)
+        document = folder / 'README.md'
+        document.write_bytes((support.ROOT /
+            'tests/fixtures/node-config/security-secrets-readme.txt').read_bytes())
+        document.chmod(0o644)
+        self.prepare(check=True)
+        self.assertFalse(self.root.exists())
+        document.write_bytes(document.read_bytes() + b'\nlocal content\n')
+        with self.assertRaises(MODULE.Invalid):
+            self.prepare()
+        self.assertFalse(self.root.exists())
+
     def test_links_special_files_and_scan_errors_refuse(self):
         link = self.legacy_root / 'security/unknown'
         link.symlink_to(self.base)

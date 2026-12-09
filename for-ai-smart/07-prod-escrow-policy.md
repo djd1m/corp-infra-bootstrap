@@ -31,8 +31,9 @@ Keep the working policy visible at its canonical legacy path. Run matching
 security's real escrow/key checks before the transition; do not hide the old
 checkout to pass the guard. The preparer requires byte-for-byte equality with
 the pinned policy rendered for the plan's prod recipient, refuses ciphertext,
-links, special/untrusted files and any secret-directory data except empty
-`.gitkeep`. A different policy, assigned CI/BG, unreadable scan, missing identity
+links, special/untrusted files and secret-directory data. The only exceptions
+are empty `.gitkeep` and exact hash-pinned public `security/secrets/README.md`.
+An altered document, different policy, assigned CI/BG, unreadable scan, missing identity
 or mismatched key refuses publication. Existing source and escrow are unchanged.
 
 Only the existing `/usr/bin/age-keygen -y` binary opens the installed canonical

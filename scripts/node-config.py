@@ -25,6 +25,8 @@ REPOS = ('bootstrap', 'security', 'vpn-proxy', 'backup', 'ent-infra', 'pop-agent
 PROFILES = ('ordinary-worker-v1', 'ordinary-worker-small-v1')
 TEMPLATE_SHA256 = '5b271713bb564d70213b0eec321cbd91aaf10a602a70c1f89036c6649dac9698'
 EXTERNAL_POLICY_SHA256 = '83f4677114c4a5700a9cc7db2e5013e5ff564f6cbfc68ec63d27144f7f3434a4'
+PROD_ESCROW_MODE = 'prod-escrow-no-ci-v1'
+PROD_ESCROW_POLICY_SHA256 = '11f6b255f4439cf8232164a27abb5d7466c13d382c86fb9c8006d51198c7e025'
 IDENTITY_FIELDS = {'schema_version', 'node_id', 'machine_id', 'profile'}
 
 
@@ -148,6 +150,14 @@ def recipient(value):
 def policy_roles(text):
     if re.search(r'AGE-SECRET-KEY-[A-Z0-9]+', text):
         raise Invalid()
+    if '# corp-infra-policy-mode:' in text:
+        roles = re.findall(r'^# corp-infra-recipient: (\S+) (\S+)$', text, re.M)
+        if len(roles) != 1 or roles[0][0] != 'prod':
+            raise Invalid()
+        prod = recipient(roles[0][1])
+        if hashlib.sha256(text.replace(prod, '<prod-recipient>').encode()).hexdigest() != PROD_ESCROW_POLICY_SHA256:
+            raise Invalid()
+        return {'prod': prod}
     roles = re.findall(r'^# corp-infra-recipient: (prod|ci|break-glass) (\S+)$', text, re.M)
     if len(roles) != 3 or {role for role, _ in roles} != {'prod', 'ci', 'break-glass'}:
         raise Invalid()
@@ -223,33 +233,55 @@ def publish_no_replace(source, destination):
 
 def prepare(plan, template, check, root=ROOT, machine=MACHINE, state=STATE, owner=0):
     value = json_object(read_protected(plan, owner))
+    has_mode = 'secrets_policy_mode' in value
+    mode = value.pop('secrets_policy_mode', None)
+    if has_mode and mode != PROD_ESCROW_MODE:
+        raise Invalid()
     if set(value) != IDENTITY_FIELDS | {'recipients'}:
         raise Invalid()
     public = value.pop('recipients')
-    identity(value)
-    if not isinstance(public, dict) or set(public) != {'ci', 'break_glass'}:
-        raise Invalid()
-    ci = recipient(public['ci'])
-    emergency = recipient(public['break_glass'])
-    if ci == emergency:
-        raise Invalid()
+    if mode is None:
+        identity(value)
+        if not isinstance(public, dict) or set(public) != {'ci', 'break_glass'}:
+            raise Invalid()
+        ci = recipient(public['ci'])
+        emergency = recipient(public['break_glass'])
+        if ci == emergency:
+            raise Invalid()
+        expected_roles = {'ci': ci, 'break-glass': emergency}
+    else:
+        # Public plan v2 is explicit. Stored host identity stays v1; the
+        # canonical public policy permanently records the selected mode.
+        if (mode != PROD_ESCROW_MODE or type(value['schema_version']) is not int
+                or value['schema_version'] != 2 or not isinstance(public, dict)
+                or set(public) != {'prod'}):
+            raise Invalid()
+        value['schema_version'] = 1
+        identity(value)
+        prod = recipient(public['prod'])
+        expected_roles = {'prod': prod}
     bind_host(value, machine, state, owner)
     text = read_protected(template, owner, public=True)
-    # Pin the reviewed public policy, including mandatory role comments/rules.
-    if hashlib.sha256(text.encode()).hexdigest() != TEMPLATE_SHA256:
-        raise Invalid()
-    # The external contract includes encrypted WireGuard binary .conf files.
-    # Extend only the two reviewed rules; never accept arbitrary policy input.
-    if text.count('env|yaml|json') != 2:
-        raise Invalid()
-    text = text.replace('env|yaml|json', 'env|yaml|json|conf')
-    seeded = text.replace('<ci-recipient>', ci).replace('<break-glass-recipient>', emergency)
+    # Pin the complete reviewed template, including every rule/comment.
+    if mode is None:
+        if hashlib.sha256(text.encode()).hexdigest() != TEMPLATE_SHA256:
+            raise Invalid()
+        if text.count('env|yaml|json') != 2:
+            raise Invalid()
+        text = text.replace('env|yaml|json', 'env|yaml|json|conf')
+        seeded = text.replace('<ci-recipient>', ci).replace('<break-glass-recipient>', emergency)
+    else:
+        if hashlib.sha256(text.encode()).hexdigest() != PROD_ESCROW_POLICY_SHA256:
+            raise Invalid()
+        seeded = text.replace('<prod-recipient>', prod)
+        policy_roles(seeded)
     ancestors(root.parent, owner)
     if os.path.lexists(root):
         if validate_layout(root, machine, state, owner) != value:
             raise Invalid()
         roles = policy_roles(read_protected(root / 'security/.sops.yaml', owner))
-        if roles['ci'] != ci or roles['break-glass'] != emergency:
+        if (mode is None and (set(roles) != {'prod', 'ci', 'break-glass'}
+                               or any(roles.get(role) != item for role, item in expected_roles.items()))) or (mode is not None and roles != expected_roles):
             raise Invalid()
         return
     if check:

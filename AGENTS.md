@@ -83,6 +83,12 @@ Humans read `for-humans/` (Russian).
    the required backup/restore proof. Only then publish one minimal sufficient
    template update; do not commit speculative one-error-at-a-time iterations.
 
+10. **No implicit secrets-mode fallback.** Legacy public plan v1 retains the
+    three-role policy. The explicit `prod-escrow-no-ci-v1` plan v2 uses exactly
+    one checksum-valid prod recipient and its pinned canonical template.
+    Keep the host identity/path/permission guards and deploy matching security.
+    Preparation is public configuration, not escrow, key or backup acceptance.
+
 ## Ask, do not guess
 
 If a command's output does not match what the documentation says to expect, or

@@ -1,0 +1,15 @@
+# corp-infra-policy-mode: prod-escrow-no-ci-v1
+# Explicit single-node policy: no CI role and no separate recovery identity.
+# Recovery uses externally escrowed copies of the existing prod identity.
+# secrets-init --check additionally requires the live age-escrow check.
+# This policy does not itself prove a restore from an external key copy or S3.
+# corp-infra-recipient: prod <prod-recipient>
+
+creation_rules:
+  - path_regex: '(^|/)secrets/.*\.enc\.(env|yaml|json|conf)$'
+    age: >-
+      <prod-recipient>
+
+  - path_regex: '.*\.enc\.(env|yaml|json|conf)$'
+    age: >-
+      <prod-recipient>

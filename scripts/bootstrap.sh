@@ -606,7 +606,9 @@ run_apply() {
     clone_repos
 
     local drc=0
-    "$SCRIPT_DIR/ensure-docker.sh" --yes || drc=$?
+    local docker_args=(--yes)
+    [ "$BS_WORKER" != 1 ] || docker_args+=(--worker-fresh-install)
+    "$SCRIPT_DIR/ensure-docker.sh" "${docker_args[@]}" || drc=$?
     if [ "$drc" -ne 0 ]; then
         die "$drc" "ensure-docker.sh exited $drc; Docker Engine is a hard prerequisite"
     fi

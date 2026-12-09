@@ -16,10 +16,11 @@ source "$SCRIPT_DIR/../lib/common.sh"
 CI_REPO="corp-infra-bootstrap"; CI_SCRIPT="$(basename "$0")"
 
 DOCKER_DAEMON_JSON="/etc/docker/daemon.json"
+WORKER_FRESH_INSTALL=0
 
 usage() {
     cat <<EOF
-Usage: ensure-docker.sh [--check] [--yes] [--quiet]
+Usage: ensure-docker.sh [--check] [--yes] [--quiet] [--worker-fresh-install]
 
 Installs and configures Docker Engine when it is absent, and reconciles
 $DOCKER_DAEMON_JSON with the corp-infra target (05_architecture section 3.1):
@@ -28,12 +29,22 @@ address pool base 172.28.0.0/16 size 24, json-file logging with rotation.
   --check   assert only; zero mutations
   --yes     non-interactive
   --quiet   log to file only; stdout is one result line
+  --worker-fresh-install  apt-only fresh worker; exact new packages, no upgrades/removals
   --help / --version
 
 Exit: 0 present and configured (or successfully installed)
       1 a check failed or a mutation failed
       2 unsupported OS family
 EOF
+}
+
+# shellcheck disable=SC2034
+ci_extra_arg() {
+    case "$1" in
+        --worker-fresh-install) WORKER_FRESH_INSTALL=1; CI_EXTRA_SHIFT=1 ;;
+        *) return 1 ;;
+    esac
+    return 0
 }
 
 # The desired daemon.json. Emitted with the same pure-bash JSON helpers used
@@ -171,6 +182,70 @@ install_apt() {
     return 0
 }
 
+# Explicit fresh-worker boundary. Legacy installation above remains unchanged.
+# Repository enablement may persist on a rejected package plan; this is not a
+# successful Docker installation and must be inspected, never hidden/rolled back.
+install_apt_worker_fresh() {
+    local helper="$SCRIPT_DIR/worker-docker-plan.py" before simulation_text keyring listfile gpg_home
+    local gpg_args=()
+    before="$(/usr/bin/python3 -I -B "$helper" preflight)" || die 2 "fresh worker preflight refused; no repository/package mutation"
+    export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l
+    local opts=(--no-upgrade --no-remove --no-install-recommends -o DPkg::Lock::Timeout=30)
+    /usr/bin/python3 -I -B "$helper" directory /etc/apt || die 2 "untrusted apt directory"
+    /usr/bin/python3 -I -B "$helper" directory /etc/apt/sources.list.d || die 2 "untrusted apt sources directory"
+    if [ ! -e /etc/apt/keyrings ]; then mkdir -m 0755 /etc/apt/keyrings || die 1 "cannot create apt keyrings"; fi
+    /usr/bin/python3 -I -B "$helper" directory /etc/apt/keyrings || die 2 "untrusted apt keyrings directory"
+    # An isolated, newly named public-key inspection home prevents reading or
+    # touching the operator's default GnuPG home. Retain it on failure.
+    gpg_home="$(mktemp -d /etc/apt/keyrings/.corp-docker-gpg.XXXXXXXX)" || die 1 "cannot create isolated public-key inspection home"
+    gpg_args=(--no-options --homedir "$gpg_home" --batch --show-keys --with-colons)
+    keyring=/etc/apt/keyrings/docker.asc
+    if [ ! -e "$keyring" ]; then
+        local key_tmp
+        key_tmp="$(mktemp /etc/apt/keyrings/.corp-docker.XXXXXXXX)" || die 1 "cannot stage Docker public key"
+        # Failed download/verification retains the newly named temporary file;
+        # no existing key/source/package is removed to bypass the failure.
+        curl --proto '=https' --tlsv1.2 --connect-timeout 15 --max-time 60 --fail --silent --show-error \
+            "https://download.docker.com/linux/${OS_ID}/gpg" -o "$key_tmp" || die 1 "Docker public key download failed"
+        gpg "${gpg_args[@]}" "$key_tmp" 2>/dev/null | /usr/bin/python3 -I -B "$helper" key \
+            || die 2 "Docker public key verification failed"
+        chmod 0644 "$key_tmp" || die 1 "cannot set Docker public key mode"
+        ln -- "$key_tmp" "$keyring" || die 1 "Docker key already exists or publication failed; no overwrite"
+        rm -- "$key_tmp" || die 1 "cannot finish newly staged key publication"
+    fi
+    /usr/bin/python3 -I -B "$helper" file "$keyring" || die 2 "untrusted Docker public key file"
+    gpg "${gpg_args[@]}" "$keyring" 2>/dev/null | /usr/bin/python3 -I -B "$helper" key \
+        || die 2 "installed Docker public key verification failed"
+    local codename arch line
+    codename="$(. /etc/os-release && printf '%s' "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}")" || die 2 "cannot read apt distribution identity"
+    arch="$(dpkg --print-architecture)" || die 2 "cannot read dpkg architecture"
+    [[ "$codename" =~ ^[a-z][a-z0-9-]+$ && "$arch" =~ ^[a-z0-9]+$ ]] || die 2 "unsupported Docker apt identity"
+    line="deb [arch=${arch} signed-by=$keyring] https://download.docker.com/linux/${OS_ID} ${codename} stable"
+    listfile=/etc/apt/sources.list.d/docker.list
+    if [ -e "$listfile" ]; then
+        /usr/bin/python3 -I -B "$helper" file "$listfile" || die 2 "untrusted existing Docker apt source"
+        [ "$(cat "$listfile")" = "$line" ] || die 2 "foreign Docker apt source; no overwrite"
+    else
+        (umask 022; set -o noclobber; printf '%s\n' "$line" > "$listfile") || die 1 "cannot publish new Docker apt source; no overwrite"
+    fi
+    retry 3 2 -- apt-get -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update -qq || die 1 "apt index update failed; inspect newly enabled repository"
+    local pin_text package_pins=() hook_command
+    pin_text="$(/usr/bin/python3 -I -B "$helper" candidates)" || die 2 "Docker candidate versions unavailable"
+    mapfile -t package_pins <<< "$pin_text"
+    simulation_text="$(LC_ALL=C apt-get -s "${opts[@]}" install "${package_pins[@]}")" || die 2 "Docker apt simulation failed"
+    printf '%s\n' "$simulation_text" | /usr/bin/python3 -I -B "$helper" simulation "${package_pins[@]}" \
+        || die 2 "Docker simulation requires additional package review; no package installation"
+    log INFO "fresh Docker apt plan: exactly five NEW packages, zero upgrades/removals: ${package_pins[*]}"
+    # Protocol2 hook independently checks the FINAL apt transaction immediately
+    # before dpkg. --no-upgrade alone does not forbid dependency upgrades.
+    printf -v hook_command '%q ' "$helper" hook "${package_pins[@]}"
+    LC_ALL=C apt-get "${opts[@]}" -o "DPkg::Pre-Install-Pkgs::=$hook_command" \
+        -o "DPkg::Tools::options::${helper}::Version=2" -o "DPkg::Tools::options::${helper}::InfoFD=0" install -y "${package_pins[@]}" \
+        || die 1 "Docker package transaction failed; preserve apt/dpkg evidence, do not repeat blindly"
+    printf '%s\n' "$before" | /usr/bin/python3 -I -B "$helper" verify "${package_pins[@]}" \
+        || die 1 "post-install package inventory changed; inspect, do not repeat"
+}
+
 install_dnf() {
     log INFO "installing Docker Engine from the official dnf repository (best effort)"
     local mgr="$PKG_MGR"
@@ -215,6 +290,15 @@ run_apply() {
         die 2 "unsupported OS family: ${OS_PRETTY} (${OS_ID}); install Docker manually and re-run --check"
     fi
 
+    if [ "$WORKER_FRESH_INSTALL" = 1 ]; then
+        [ "$PKG_MGR" = apt ] || die 2 "worker fresh install supports apt only"
+        # An already healthy Docker repeat is read-only. Never reconfigure an
+        # existing/partial runtime under the fresh-only authorization.
+        if command -v docker >/dev/null 2>&1; then
+            run_check || die 2 "existing Docker requires a separate maintenance review"
+            return 0
+        fi
+    fi
     local installed_now=0
     if command -v docker >/dev/null 2>&1 && compose_v2_present; then
         log INFO "docker and the compose v2 plugin are already present; skipping installation"
@@ -222,7 +306,9 @@ run_apply() {
         confirm "install Docker Engine and the compose v2 plugin on this host?" \
             || die 1 "Docker installation declined; the stack cannot continue"
         case "$PKG_MGR" in
-            apt) install_apt ;;
+            apt)
+                if [ "$WORKER_FRESH_INSTALL" = 1 ]; then install_apt_worker_fresh; else install_apt; fi
+                ;;
             dnf|yum) install_dnf ;;
             *) die 2 "no supported package manager found (apt/dnf/yum)" ;;
         esac

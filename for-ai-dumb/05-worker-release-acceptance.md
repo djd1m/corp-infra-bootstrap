@@ -1,41 +1,41 @@
-# Worker release acceptance — exact steps
+# Приёмка worker release — точные шаги
 
-This file checks a prepared release. It does not activate a node. Read the
-[acceptance contract](../for-humans/07-worker-release-acceptance.md).
+Здесь проверяется подготовленный release. Узел не активируется. Прочитайте
+[контракт приёмки](../for-humans/07-worker-release-acceptance.md).
 
-## Step 1 — obtain the immutable release inputs
+## Шаг 1 — получить неизменяемые входные данные
 
-The release engineer supplies the absolute path to the six checkout directories
-and the external selected.json, with six final SHA values. POP is committed last;
-selected.json lives outside all repositories. Do not guess missing paths or SHA
-values. Missing inputs: STOP and report them.
+Release engineer предоставляет абсолютный путь к шести checkout и внешней
+selected.json с шестью конечными SHA. POP фиксируется последним; selected.json
+хранится вне репозиториев. Не угадывайте отсутствующие пути или SHA.
+Do not guess. При отсутствии данных: STOP и сообщите, чего не хватает.
 
 ```bash
-read -r -p 'Absolute six-repository sources path: ' RELEASE_SOURCES
-read -r -p 'Absolute selected.json path: ' RELEASE_SELECTION
+read -r -p 'Абсолютный путь к шести исходникам: ' RELEASE_SOURCES
+read -r -p 'Абсолютный путь к selected.json: ' RELEASE_SELECTION
 python3 "$RELEASE_SOURCES/pop-agents/scripts/worker-release-contract.py" \
   --sources "$RELEASE_SOURCES" --release "$RELEASE_SELECTION"
 ```
 
-Expected output: JSON with `outcome` equal to `COHORT_VERIFIED` and `readiness` equal to
-`UNVERIFIED`, exit 0. Exit 1 means incompatible/drifted inputs. Exit 2 means the
-check could not be completed (including missing PyYAML). Either result: STOP;
-do not edit refs, copy a marker or install a missing dependency without the
-release engineer's reviewed environment.
+Expected output — ожидаемый вывод: JSON с `outcome` равным `COHORT_VERIFIED`
+и `readiness` равным `UNVERIFIED`, exit 0. Exit 1 означает несовместимость или
+drift входных данных. Exit 2 означает невозможность проверки, включая отсутствие
+PyYAML. В обоих случаях: STOP; не меняйте refs, не копируйте marker и не
+устанавливайте dependency без проверенного release environment.
 
-## Step 2 — prepare and repeat a separate inactive packet
+## Шаг 2 — подготовить и повторно проверить отдельный неактивный пакет
 
-The engineer supplies new destination paths with protected existing parents.
+Инженер предоставляет новые пути назначения с существующими protected parents.
 
 ```bash
-read -r -p 'Absolute NEW packet destination: ' RELEASE_PACKET
-read -r -p 'Absolute NEW inactive checkout destination: ' RELEASE_IMPORTED
+read -r -p 'Абсолютный НОВЫЙ путь пакета: ' RELEASE_PACKET
+read -r -p 'Абсолютный НОВЫЙ путь неактивных checkout: ' RELEASE_IMPORTED
 python3 "$RELEASE_SOURCES/pop-agents/scripts/worker-release-bundle.py" export \
   --release "$RELEASE_SELECTION" --sources "$RELEASE_SOURCES" \
   --destination "$RELEASE_PACKET" --check
 ```
 
-Expected: PENDING_EXPORT and UNVERIFIED. Otherwise STOP.
+Ожидается: PENDING_EXPORT и UNVERIFIED. Иначе STOP.
 
 ```bash
 python3 "$RELEASE_SOURCES/pop-agents/scripts/worker-release-bundle.py" export \
@@ -48,8 +48,8 @@ python3 "$RELEASE_SOURCES/pop-agents/scripts/worker-release-bundle.py" import \
   --packet "$RELEASE_PACKET" --destination "$RELEASE_IMPORTED" --check
 ```
 
-Expected, in order: EXPORTED, EXISTS_VERIFIED, PENDING_IMPORT; readiness remains
-UNVERIFIED and every exit is 0. Otherwise STOP; preserve the packet and logs.
+Ожидаются по порядку EXPORTED, EXISTS_VERIFIED, PENDING_IMPORT; readiness остаётся
+UNVERIFIED, каждый exit равен 0. Иначе STOP; сохраните packet и журналы.
 
 ```bash
 python3 "$RELEASE_SOURCES/pop-agents/scripts/worker-release-bundle.py" import \
@@ -60,29 +60,30 @@ python3 "$RELEASE_IMPORTED/pop-agents/scripts/worker-release-contract.py" \
   --sources "$RELEASE_IMPORTED" --release "$RELEASE_SELECTION"
 ```
 
-Expected: IMPORTED_INACTIVE, EXISTS_VERIFIED, COHORT_VERIFIED; all exit 0 and
-readiness UNVERIFIED. Otherwise STOP. Never delete changed checkouts to force a
-repeat. A failed operation must preserve the previous accepted directory; the
-engineer investigates drift or a publication error in a fixture and retries.
+Ожидаются IMPORTED_INACTIVE, EXISTS_VERIFIED, COHORT_VERIFIED; каждый exit равен 0,
+readiness UNVERIFIED. Иначе STOP. Не удаляйте изменённый checkout ради успешного
+повтора. Неудачная операция должна сохранить прежний принятый каталог; инженер
+исследует drift или ошибку публикации на fixture и повторяет проверку.
 
-## Step 3 — collect the remaining evidence
+## Шаг 3 — собрать оставшиеся доказательства
 
-Obtain authoritative private G-09 and G-16 for the final POP SHA. Missing key,
-checkout denial or 403: report CI PENDING; STOP promotion. Local proof is separate.
+Получите authoritative private G-09 и G-16 для конечного POP SHA. Нет ключа,
+checkout запрещён или 403: сообщите CI PENDING; STOP promotion. Local proof
+учитывается отдельно.
 
-Runtime acceptance requires a reviewed private prechange inventory, each live
-producer check before mutation, manifests-driven backup capture/pull/publication,
-independent scratch restore, actual metric/heartbeat readback, negative ingress
-checks and a real agent reply. Repeat approved install/check procedures and
-confirm stable config hashes, timers and registrations. No source check here
-proves runtime readiness. Use the stage-specific reviewed procedure; do not
-activate services from this file.
+Для runtime acceptance требуются проверенный private prechange inventory,
+producing live check перед каждым изменением, manifests-driven backup capture/
+pull/publication, independent scratch restore, фактическое чтение metrics/
+heartbeat, negative ingress checks и реальный ответ агента. Повторите одобренные
+install/check процедуры и подтвердите стабильные config hashes, timers и
+registrations. Эти source checks не доказывают runtime readiness. Пользуйтесь
+проверенной stage-specific инструкцией; не активируйте services из этого файла.
 
-For dz-harness-hub-78 record TD-IAM-78 OPEN even if actual publication passes.
-Debt acceptance does not mean writer no-delete or reader read-only was proven.
-No other node may inherit that exception.
+Для dz-harness-hub-78 оставьте TD-IAM-78 OPEN даже при успешной публикации.
+Debt acceptance не подтверждает writer no-delete или reader read-only.
+Другие узлы не наследуют это исключение.
 
-On failure: STOP the new stage, preserve evidence and request the reviewed
-rollback using the saved source/config/unit inventory. Do not delete snapshots,
-versions or receipts; do not weaken controls or run in-place restore. Main stays
-unchanged until successful release acceptance and owner approval.
+При отказе: STOP нового stage, сохраните доказательства и используйте проверенный
+rollback по source/config/unit inventory. Не удаляйте snapshots, versions или
+receipts; не ослабляйте controls и не запускайте in-place restore. Main остаётся
+неизменным до успешной приёмки release и одобрения владельца.

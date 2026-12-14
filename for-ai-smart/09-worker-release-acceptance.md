@@ -1,37 +1,40 @@
-# Exact-cohort release and runtime acceptance
+# Приёмка согласованного release и рабочего узла
 
-Use the [human acceptance contract](../for-humans/07-worker-release-acceptance.md)
-as the release evidence checklist. Source compatibility and node readiness are
-separate verdicts; preserve both in the receipt.
+Используйте [человеческий контракт приёмки](../for-humans/07-worker-release-acceptance.md)
+как список необходимых доказательств. Совместимость исходников и готовность узла
+— отдельные результаты; сохраняйте оба в протоколе.
 
-Commit in dependency order: bootstrap → security/VPN/backup → ent-infra → POP.
-Update security/ent canonical refs before committing them, then POP's five G-09
-and two G-16 refs. CI checks out POP at the workflow event commit. Write the
-six-SHA release JSON outside all six repositories after POP is committed; a
-repository must never contain a pin to its own future commit.
+Фиксируйте commits в порядке зависимостей: bootstrap → security/VPN/backup →
+ent-infra → POP. Сначала обновите canonical refs security/ent, затем пять G-09
+и две G-16 ссылки POP. CI получает POP commit события workflow. После фиксации
+POP создайте release JSON с шестью SHA вне всех шести репозиториев. Репозиторий
+не должен содержать ссылку на собственный будущий commit.
 
-Run POP's read-only worker-release-contract helper on the six source checkouts
-and external release JSON. It verifies all nine workflow pins, committed library
-bytes/version, exact HEADs and tracked drift. PyYAML is required; unavailable
-verification is exit 2, never acceptance. Run bundle export/import checks and
-idempotent repeats, retaining the UNVERIFIED node-readiness verdict. Preserve
-suite results and authoritative private G-09/G-16 for the final POP SHA; checkout
-403 or missing keys leave CI unverified.
+Запустите read-only helper worker-release-contract из POP для шести checkout и
+внешней release JSON. Он сверяет девять workflow pins, committed library bytes
+и version, точные HEAD и tracked drift. Нужен PyYAML; невозможность проверки —
+exit 2, а не приёмка. Выполните bundle export/import checks и идемпотентные
+повторы, сохранив готовность узла UNVERIFIED. Сохраните suites и authoritative
+private G-09/G-16 именно конечного POP SHA; checkout 403 или отсутствие ключей
+оставляют CI неподтверждённым.
 
-Before runtime mutation, capture private config/unit/timer/source state and run
-the producing live check. Prove manifests-driven backup capture/pull/publication,
-independent scratch restore, central metrics/heartbeat readback, ingress denial
-and a real agent response. Repeat supported installs and verify stable generated
-configuration and no duplicate registrations. Exercise drift, publication failure,
-retry and retained previous release in isolated fixtures; do not inject production
-drift. A source suite or a ready marker alone is insufficient.
+Перед runtime mutation сохраните private config/unit/timer/source inventory и
+выполните producing live check. Докажите manifests-driven backup capture/pull/
+publication, independent scratch restore, central metrics/heartbeat readback,
+запрет неразрешённого ingress и реальный ответ агента. Повторите поддерживаемые
+installs и подтвердите стабильную generated configuration без дублирующих
+registrations. Drift, отказ публикации, retry и сохранность прежнего release
+проверьте в изолированных fixtures; не вносите drift в production. Source suite
+или ready marker сами по себе недостаточны.
 
-Record any owner-authorized exception by identifier, scope and unverified claim.
-TD-IAM-78 permits only its pilot's documented debt mode; retain an open IAM debt
-verdict even when actual S3 publication and restore pass.
+Для разрешённого владельцем исключения сохраните identifier, scope и
+неподтверждённый claim. TD-IAM-78 разрешает только документированный debt mode
+своего пилота; оставляйте IAM debt открытым, даже если фактические публикация
+S3 и восстановление прошли.
 
-On failure preserve evidence and stop the affected new writer/stage. Restore
-previous source/config/unit bindings from inventory and verify the previous live
-schedule. Never delete backup objects/versions or lower controls to make rollback
-pass. Keep old and new packets in separate directories; do not overwrite local
-checkout changes or change main before release acceptance and owner approval.
+При отказе сохраните доказательства и остановите затронутый новый writer/stage.
+Восстановите прежние source/config/unit bindings по inventory и проверьте live
+schedule. Не удаляйте backup objects/versions и не ослабляйте controls для
+прохождения rollback. Сохраняйте старый и новый packets в отдельных каталогах;
+не перезаписывайте локальные checkout changes и не меняйте main до успешной
+приёмки release и одобрения владельца.

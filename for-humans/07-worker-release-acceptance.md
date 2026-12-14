@@ -37,6 +37,22 @@ Backup принимается после manifests-driven capture, encrypted pul
 ответ агента выбранной моделью. Исторический drill, marker или staged source
 сами по себе не подтверждают эти операции.
 
+Текущий monitoring contract рассчитан на доверенный worker того же владельца.
+Он не обеспечивает multi-tenant изоляцию: source IP и Bearer ограничивают доступ,
+но не проверяют `node_id` в каждом remote_write payload. Shared Prometheus read
+и single-tenant Loki read не изолируют данные по узлам. Own-node фильтры и
+проверки samples не доказывают защиту от злонамеренного worker. Не отправляйте
+поддельные чужие series в production ради проверки; такие эксперименты проводят
+только на изолированной fixture. Для недоверенных tenants нужен отдельный
+согласованный протокол изоляции и его приёмка.
+
+Машинный `offsite-scratch` — ограниченная проверка ciphertext download и
+scratch restore с фактическим временем и scopes receipt. Он не подтверждает
+полное восстановление приложений, вход пользователей, business checks или
+человеческий full DR. Такой результат не записывают в human DR journal от имени
+человека. Full DR имеет отдельную человеческую приёмку и не заменяется marker
+или машинным restore двух выбранных файлов.
+
 Повторите разрешённые installs и проверки: второй запуск сохраняет принятые
 source/config hashes и расписание, не создаёт дублирующих units/registrations и
 производит действительные live checks. В отдельном fixture проверьте drift,

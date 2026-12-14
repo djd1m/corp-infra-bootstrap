@@ -27,6 +27,18 @@ registrations. Drift, отказ публикации, retry и сохранно
 проверьте в изолированных fixtures; не вносите drift в production. Source suite
 или ready marker сами по себе недостаточны.
 
+Принимайте текущий monitoring только для доверенного owner worker. IP/Bearer
+не валидируют `node_id` каждого remote_write payload; shared Prometheus и
+single-tenant Loki queries не обеспечивают per-node data isolation. Укажите это
+ограничение в протоколе. Own-node selectors не являются multi-tenant защитой.
+Не проверяйте spoof чужих series в production; используйте изолированную
+fixture. Требование недоверенных tenants требует отдельной архитектуры приёмки.
+
+Машинный `offsite-scratch` подтверждает только свой явно указанный download/
+scratch-restore scope с реальным elapsed time. Не называйте его human full DR,
+не присваивайте human identity и не заполняйте human DR journal. Приложения,
+пользовательский вход и business checks требуют отдельной человеческой приёмки.
+
 Для разрешённого владельцем исключения сохраните identifier, scope и
 неподтверждённый claim. TD-IAM-78 разрешает только документированный debt mode
 своего пилота; оставляйте IAM debt открытым, даже если фактические публикация

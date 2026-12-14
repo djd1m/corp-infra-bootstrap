@@ -79,6 +79,18 @@ install/check процедуры и подтвердите стабильные 
 registrations. Эти source checks не доказывают runtime readiness. Пользуйтесь
 проверенной stage-specific инструкцией; не активируйте services из этого файла.
 
+Запишите границу мониторинга: текущая схема предназначена для доверенного
+worker того же владельца. IP/Bearer не проверяют `node_id` каждого remote_write
+payload. Shared Prometheus и single-tenant Loki read не дают per-node isolation.
+Own-node samples не доказывают multi-tenant защиту. Не отправляйте поддельные
+чужие series в production. Если требуются недоверенные tenants: STOP и передайте
+инженеру требование отдельной архитектуры и изолированной приёмки.
+
+Результат машинного `offsite-scratch` учитывайте только в его указанной области
+download/scratch restore с настоящим elapsed time. Не называйте его human full
+DR, не приписывайте human identity и не заполняйте human DR journal. Полное
+восстановление приложений, вход и business checks принимаются человеком отдельно.
+
 Для dz-harness-hub-78 оставьте TD-IAM-78 OPEN даже при успешной публикации.
 Debt acceptance не подтверждает writer no-delete или reader read-only.
 Другие узлы не наследуют это исключение.

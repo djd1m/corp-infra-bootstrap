@@ -685,7 +685,7 @@ run_apply() {
             vpn-proxy)
                 if [ "$BS_WORKER" = 1 ]; then
                     if "$CI_ROOT/vpn-proxy/scripts/install-worker-network.sh" --check --profile "$PROFILE_NAME" --quiet >/dev/null 2>&1; then
-                        log INFO "worker VPN peer is live-verified; network gate is satisfied"
+                        log INFO "worker VPN is live-verified; network gate is satisfied"
                     else
                         die 2 "worker network live check failed after stage completion"
                     fi

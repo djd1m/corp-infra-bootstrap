@@ -102,6 +102,10 @@ offsite restore, or fleet readiness.
   `../providers/`. Тоже конфиг: если провайдер запрещает VPN-хаб в данной
   локации, ставится `hub_role: external`, а код `install-wireguard.sh` остаётся
   прежним.
+  Для обоих ordinary-worker с external можно выбрать уже работающий VPN
+  через /etc/corp-infra/worker-vpn.conf до запуска bootstrap. См. шаблон
+  vpn-proxy/templates/worker-vpn.conf.example. Запись wireguard в бюджете
+  сохраняет резерв для штатного варианта. Проверяется worker-network.ready.
 
 Сервис с `steady_mb: 0, cap_mb: 0` — не ошибка. Так выглядят варианты, которые
 не потребляют RAM: статический сайт Hugo и трекер в варианте

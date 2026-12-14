@@ -36,7 +36,7 @@ AI-оператор.
 | # | Этап | Репозиторий | Что делает | Маркер |
 |---|---|---|---|---|
 | 1 | `security` | `corp-infra-security` | Базлайн хоста: sshd, ufw, fail2ban, unattended-upgrades, sysctl, auditd; генерация age-ключа и escrow | `security.hardened`, `secrets.escrow.ok` |
-| 2 | `vpn-proxy` | `corp-infra-vpn-proxy` | WireGuard-хаб и два Caddy: публичный и внутренний (только через VPN) | `vpn.ready`, `proxy.ready` |
+| 2 | `vpn-proxy` | `corp-infra-vpn-proxy` | WireGuard-хаб и два Caddy: публичный и внутренний (только через VPN). Для worker — действующий VPN или WireGuard peer без Caddy | `vpn.ready`, `proxy.ready` для хаба, `worker-network.ready` для worker |
 | 3 | `backup` | `corp-infra-backup` | restic 3-2-1, локальный репозиторий плюс offsite, таймеры, учения | `backup.ready` |
 | 4 | `ent-infra` | `corp-infra-ent-infra` | GitLab, Mattermost, трекер, вики, сайт, observability — по составу профиля | `ent-infra.<svc>.installed` |
 | 5 | `pop-agents` | `corp-infra-pop-agents` | AI-оператор `opsagent` с минимальными правами и runbooks | `agents.ready` |

@@ -11,10 +11,10 @@ source "$SCRIPT_DIR/../lib/common.sh"
 CI_REPO="corp-infra-bootstrap"; CI_SCRIPT="$(basename "$0")"
 
 STAGES=(security vpn-proxy backup ent-infra pop-agents)
-MARKERS=(security.hardened secrets.escrow.ok vpn.ready proxy.ready backup.ready
+MARKERS=(security.hardened secrets.escrow.ok vpn.ready worker-network.ready proxy.ready backup.ready
          ent-infra.gitlab.installed ent-infra.tracker.installed
          ent-infra.wiki.installed ent-infra.site.installed
-         ent-infra.observability.installed agents.ready)
+         ent-infra.observability.installed ent-infra.worker-observability.installed agents.ready)
 
 usage() {
     cat <<EOF
@@ -76,9 +76,13 @@ cmd_show() {
         [ -n "$value" ] || value="pending"
         case "$s" in
             security)   marker="security.hardened" ;;
-            vpn-proxy)  marker="vpn.ready" ;;
+            vpn-proxy)
+                if [ "$role" = worker ]; then marker="worker-network.ready"
+                else marker="vpn.ready"; fi ;;
             backup)     marker="backup.ready" ;;
-            ent-infra)  marker="ent-infra.gitlab.installed" ;;
+            ent-infra)
+                if [ "$role" = worker ]; then marker="ent-infra.worker-observability.installed"
+                else marker="ent-infra.gitlab.installed"; fi ;;
             pop-agents) marker="agents.ready" ;;
             *)          marker="-" ;;
         esac

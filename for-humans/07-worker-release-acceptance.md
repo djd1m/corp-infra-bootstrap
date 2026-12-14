@@ -53,6 +53,16 @@ scratch restore с фактическим временем и scopes receipt. О
 человека. Full DR имеет отдельную человеческую приёмку и не заменяется marker
 или машинным restore двух выбранных файлов.
 
+Отдельно подтвердите inference выбранной моделью: успешные doctor, diagnostic
+response или registration его не доказывают. При отсутствии vendor login/auth
+результат inference остаётся UNVERIFIED, даже если локальный агент работает.
+
+Для согласованного capture с `--skip-retention` проверьте передачу
+`BK_SKIP_RETENTION=1` в OpenProject/BookStack dump hooks и сохранность прежних
+дампов. Обычная retention без флага сохраняется; canonical existing-S3 передаёт
+этот режим автоматически. Проверяйте это на fixtures, без запуска DB hooks
+в production ради теста.
+
 Повторите разрешённые installs и проверки: второй запуск сохраняет принятые
 source/config hashes и расписание, не создаёт дублирующих units/registrations и
 производит действительные live checks. В отдельном fixture проверьте drift,

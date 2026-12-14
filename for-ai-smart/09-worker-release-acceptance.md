@@ -39,6 +39,16 @@ scratch-restore scope с реальным elapsed time. Не называйте 
 не присваивайте human identity и не заполняйте human DR journal. Приложения,
 пользовательский вход и business checks требуют отдельной человеческой приёмки.
 
+Отдельно подтвердите inference выбранной моделью: успешные doctor, diagnostic
+response или registration его не доказывают. При отсутствии vendor login/auth
+результат inference остаётся UNVERIFIED, даже если локальный агент работает.
+
+Для согласованного capture с `--skip-retention` проверьте передачу
+`BK_SKIP_RETENTION=1` в OpenProject/BookStack dump hooks и сохранность прежних
+дампов. Обычная retention без флага сохраняется; canonical existing-S3 передаёт
+этот режим автоматически. Проверяйте это на fixtures, без запуска DB hooks
+в production ради теста.
+
 Для разрешённого владельцем исключения сохраните identifier, scope и
 неподтверждённый claim. TD-IAM-78 разрешает только документированный debt mode
 своего пилота; оставляйте IAM debt открытым, даже если фактические публикация

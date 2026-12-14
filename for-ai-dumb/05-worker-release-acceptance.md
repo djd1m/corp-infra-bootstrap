@@ -91,6 +91,16 @@ download/scratch restore с настоящим elapsed time. Не называй
 DR, не приписывайте human identity и не заполняйте human DR journal. Полное
 восстановление приложений, вход и business checks принимаются человеком отдельно.
 
+Отдельно подтвердите inference выбранной моделью: успешные doctor, diagnostic
+response или registration его не доказывают. При отсутствии vendor login/auth
+результат inference остаётся UNVERIFIED, даже если локальный агент работает.
+
+Для согласованного capture с `--skip-retention` проверьте передачу
+`BK_SKIP_RETENTION=1` в OpenProject/BookStack dump hooks и сохранность прежних
+дампов. Обычная retention без флага сохраняется; canonical existing-S3 передаёт
+этот режим автоматически. Проверяйте это на fixtures, без запуска DB hooks
+в production ради теста.
+
 Для dz-harness-hub-78 оставьте TD-IAM-78 OPEN даже при успешной публикации.
 Debt acceptance не подтверждает writer no-delete или reader read-only.
 Другие узлы не наследуют это исключение.

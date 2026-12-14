@@ -169,3 +169,5 @@ sudo ./scripts/doctor.sh
 ## Лицензия
 
 MIT — см. [`LICENSE`](LICENSE).
+
+Worker releases: [exact-cohort and runtime acceptance](for-humans/07-worker-release-acceptance.md), [smart AI](for-ai-smart/09-worker-release-acceptance.md), [step-by-step AI](for-ai-dumb/05-worker-release-acceptance.md).

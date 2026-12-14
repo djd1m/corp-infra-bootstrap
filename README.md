@@ -36,7 +36,7 @@ AI-оператор.
 | # | Этап | Репозиторий | Что делает | Маркер |
 |---|---|---|---|---|
 | 1 | `security` | `corp-infra-security` | Базлайн хоста: sshd, ufw, fail2ban, unattended-upgrades, sysctl, auditd; генерация age-ключа и escrow | `security.hardened`, `secrets.escrow.ok` |
-| 2 | `vpn-proxy` | `corp-infra-vpn-proxy` | WireGuard-хаб и два Caddy: публичный и внутренний (только через VPN) | `vpn.ready`, `proxy.ready` |
+| 2 | `vpn-proxy` | `corp-infra-vpn-proxy` | WireGuard-хаб и два Caddy: публичный и внутренний (только через VPN). Для worker — действующий VPN или WireGuard peer без Caddy | `vpn.ready`, `proxy.ready` для хаба, `worker-network.ready` для worker |
 | 3 | `backup` | `corp-infra-backup` | restic 3-2-1, локальный репозиторий плюс offsite, таймеры, учения | `backup.ready` |
 | 4 | `ent-infra` | `corp-infra-ent-infra` | GitLab, Mattermost, трекер, вики, сайт, observability — по составу профиля | `ent-infra.<svc>.installed` |
 | 5 | `pop-agents` | `corp-infra-pop-agents` | AI-оператор `opsagent` с минимальными правами и runbooks | `agents.ready` |
@@ -64,6 +64,43 @@ sudo /opt/corp-infra/bootstrap/scripts/bootstrap.sh --profile core-16 \
 мешает установке (`judgments.blockers[]`).
 
 Подробный разбор — [`for-humans/01-quickstart.md`](for-humans/01-quickstart.md).
+
+## Проверка рабочего узла перед установкой
+
+Из установленного комплекта одной версии выполните
+
+```bash
+sudo /opt/corp-infra/bootstrap/scripts/recon.sh --worker-candidate
+```
+
+Команда читает локальные данные и печатает JSON без записи состояния. Для
+нового узла она проверяет сначала `ordinary-worker-v1`, затем
+`ordinary-worker-small-v1`. При повторном запуске сохраняется профиль из
+`state.json`. Код 0 и поле `judgments.profile_recommended` означают, что
+профиль проходит проверку ресурсов. Если поле пустое, изучите
+`judgments.blockers` и `judgments.warnings`. В отчёт входят сведения о
+Docker и известных серверных контейнерах, включая остановленные. Инвентаризация
+частичная. Перед первым применением проверьте назначение сервера и другие
+нагрузки, явно передайте выбранный `--profile` и `--worker-dedicated-host`.
+
+`facts.network.vpn_candidates` перечисляет поднятые туннельные интерфейсы.
+Пустой список означает, что таких интерфейсов не обнаружено, а `null` —
+что данные недоступны. Выберите подходящий VPN по инструкции в
+[профилях](profiles/README.md). Связь с хабом проверяет сетевой этап.
+
+### Проверка перед продолжением и после перезагрузки
+
+```bash
+sudo /opt/corp-infra/bootstrap/scripts/bootstrap.sh --check --require-ready
+```
+
+Код 0 означает совпадение всех пяти маркеров с живыми проверками. Код 1
+означает ошибку или расхождение, код 2 — незавершённый этап либо нехватку
+данных. Обычный `--check` сохраняет прежний режим диагностики чистого хоста.
+После устранения причин используйте `--from` с первым указанным незавершённым
+этапом. При продолжении установщик обновляет инвентаризацию worker и сверяет
+предыдущие этапы. Отдельно подтвердите восстановление из резервной копии и
+доступность приложений для разрешённых клиентов.
 
 ## Профили
 

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "ordinary-worker-small-v1",
   "default": false,
-  "description": "Experimental small worker using the measured aicoding-site budgets (8 vCPU, min11264MiB RAM/95GiB root). Requires explicit root-owner key-only access policy. Admission and live acceptance remain mandatory; no8GiB support or coding-concurrency guarantee.",
+  "description": "Reuse an existing VPN via worker-vpn.conf or provision a WireGuard peer. Experimental small worker using the measured aicoding-site budgets (8 vCPU, min11264MiB RAM/95GiB root). Requires explicit root-owner key-only access policy. Admission and live acceptance remain mandatory; no8GiB support or coding-concurrency guarantee.",
   "node_role": "worker",
   "deployment_status": "experimental-pilot",
   "min_vcpu": 8,

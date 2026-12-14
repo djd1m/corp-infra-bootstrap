@@ -123,6 +123,11 @@
           "properties": {
             "hostname": { "type": "string" },
             "fqdn": { "type": "string" },
+            "vpn_candidates": {
+              "description": "Locally UP tunnel interfaces, null when inventory is unavailable. No connectivity assertion.",
+              "type": ["array", "null"],
+              "items": { "type": "string" }
+            },
             "default_iface": { "type": ["string", "null"] },
             "mtu": { "type": ["integer", "null"], "minimum": 0 },
             "has_ipv6": { "type": "boolean" },

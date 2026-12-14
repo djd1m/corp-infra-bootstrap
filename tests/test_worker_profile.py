@@ -35,6 +35,21 @@ def bootstrap_functions(script: str, env: dict[str, str]) -> subprocess.Complete
 
 
 class WorkerProfileTest(unittest.TestCase):
+    def test_worker_state_uses_network_and_telemetry_markers(self) -> None:
+        schema = json.loads((ROOT / "schemas/marker.schema.json").read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {**os.environ, "CI_STATE": tmp, "CI_LOGDIR": tmp}
+            for role, expected in [
+                ("worker", ("worker-network.ready", "ent-infra.worker-observability.installed")),
+                ("single", ("vpn.ready", "ent-infra.gitlab.installed")),
+            ]:
+                Path(tmp, "state.json").write_text(json.dumps({"node_role": role}))
+                result = subprocess.check_output(
+                    ["bash", str(ROOT / "scripts/state.sh"), "show"], env=env, text=True)
+                for marker in expected:
+                    self.assertIn(marker, schema["properties"]["stage"]["enum"])
+                    self.assertIn(f"({marker})", result)
+
     def test_schema_and_static_budget(self) -> None:
         jsonschema.Draft202012Validator(SCHEMA).validate(PROFILE)
         for change in (

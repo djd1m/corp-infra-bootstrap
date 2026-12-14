@@ -2,7 +2,7 @@
   "schema_version": 1,
   "name": "ordinary-worker-v1",
   "default": false,
-  "description": "Experimental dedicated ordinary worker pilot. Floors are admission constraints, not observed host capacity or production readiness. VPN peer, offsite backup, worker telemetry, OpsAgent and two isolated coding bindings; MM and coding runtime enrollment are separate gates.",
+  "description": "Reuse an existing VPN via worker-vpn.conf or provision a WireGuard peer. Experimental dedicated ordinary worker pilot. Floors are admission constraints, not observed host capacity or production readiness. Private network, offsite backup, worker telemetry, OpsAgent and two isolated coding bindings; MM and coding runtime enrollment are separate gates.",
   "node_role": "worker",
   "deployment_status": "experimental-pilot",
   "min_vcpu": 8,

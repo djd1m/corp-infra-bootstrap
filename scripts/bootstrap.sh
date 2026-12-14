@@ -19,6 +19,7 @@ CI_REPO="corp-infra-bootstrap"; CI_SCRIPT="$(basename "$0")"
 BOOTSTRAP_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
 STAGE_ORDER=(security vpn-proxy backup ent-infra pop-agents)
 
+BS_REQUIRE_READY=0
 BS_STAGE=""
 BS_FROM=""
 BS_FORCE_PROFILE=0
@@ -29,7 +30,7 @@ BS_WORKER_HOST_ATTESTED=0
 
 usage() {
     cat <<EOF
-Usage: bootstrap.sh [--check] [--yes] [--profile <name>] [--quiet]
+Usage: bootstrap.sh [--check [--require-ready]] [--yes] [--profile <name>] [--quiet]
                     [--stage <name>] [--from <name>] [--force-profile]
                     [--provider <id>] [--domain <example.com>]
                     [--worker-dedicated-host]
@@ -40,6 +41,7 @@ Applies the five stages in the fixed order:
   --check           print the stage map: marker plus live --check of each repo.
                     Zero mutations. A marker that disagrees with the live check
                     is reported as DRIFT and exits 1.
+  --require-ready   only with --check. Exit 2 if stages are still pending.
   --yes             non-interactive
   --profile <name>  select the deployment profile (bootstrap only selects it;
                     every other repo merely asserts it)
@@ -75,13 +77,15 @@ EOF
 # shellcheck disable=SC2034
 ci_extra_arg() {
     case "$1" in
+        --require-ready) BS_REQUIRE_READY=1; CI_EXTRA_SHIFT=1 ;;
+        --stage=|--from=) die 2 "empty stage" ;;
         --stage)
-            [ "$#" -ge 2 ] || die 2 "--stage requires an argument"
+            [ -n "${2:-}" ] || die 2 "--stage requires an argument"
             BS_STAGE="$2"; CI_EXTRA_SHIFT=2
             ;;
         --stage=*)      BS_STAGE="${1#*=}"; CI_EXTRA_SHIFT=1 ;;
         --from)
-            [ "$#" -ge 2 ] || die 2 "--from requires an argument"
+            [ -n "${2:-}" ] || die 2 "--from requires an argument"
             BS_FROM="$2"; CI_EXTRA_SHIFT=2
             ;;
         --from=*)       BS_FROM="${1#*=}"; CI_EXTRA_SHIFT=1 ;;
@@ -210,7 +214,7 @@ select_check_profile() {
 }
 
 run_check() {
-    local rc=0 drift=0 pending=0
+    local rc=0 drift=0 pending=0 first_incomplete=""
     select_check_profile
 
     printf '\ncorp-infra bootstrap - stage map\n'
@@ -265,7 +269,7 @@ run_check() {
         elif [ "$marker_txt" = "absent" ] && [ "$lrc" -eq 0 ]; then
             verdict="DRIFT"
             drift=1
-        elif [ "$marker_txt" = "failed" ]; then
+        elif [ "$marker_txt" = "failed" ] || { [ "$BS_REQUIRE_READY" = 1 ] && [ "$lrc" = 1 ]; }; then
             verdict="FAILED"
             rc=1
         else
@@ -273,6 +277,7 @@ run_check() {
             pending=$(( pending + 1 ))
         fi
 
+        if [ "$verdict" != ok ] && [ -z "$first_incomplete" ]; then first_incomplete="$stage"; fi
         printf '  %-12s %-10s %-12s %s\n' "$stage" "$marker_txt" "$live_txt" "$verdict"
     done
 
@@ -280,6 +285,12 @@ run_check() {
     if [ "$drift" -eq 1 ]; then
         log ERROR "marker and reality disagree on at least one stage (DRIFT); a marker is never a proof"
         rc=1
+    fi
+    if [ -n "$first_incomplete" ]; then
+        printf '  First incomplete stage: %s. Resolve blockers before using --from %s.\n' "$first_incomplete" "$first_incomplete"
+    fi
+    if [ "$BS_REQUIRE_READY" = 1 ] && [ "$pending" -gt 0 ] && [ "$rc" = 0 ]; then
+        return 2
     fi
     if [ "$pending" -eq "${#STAGE_ORDER[@]}" ]; then
         log INFO "clean host: all ${#STAGE_ORDER[@]} stages are pending"
@@ -340,17 +351,27 @@ run_recon_if_stale() {
             stale=1
         fi
     fi
+    # Worker admission must inspect today's workloads on every resume. Never
+    # continue using a prior pass if collecting the current snapshot failed.
+    local worker=0
+    case "$requested" in
+        ordinary-worker-v1|ordinary-worker-small-v1) worker=1; stale=1 ;;
+    esac
     if [ "$stale" -eq 0 ]; then
         log INFO "recon data is fresh (< 24h); reusing $latest"
         return 0
     fi
-    log INFO "recon data is absent or older than 24h; running recon.sh"
+    log INFO "refreshing recon data"
     local args=(--quiet)
     if [ -n "$requested" ]; then args+=(--profile "$requested"); fi
     if [ -n "$BS_PROVIDER" ]; then args+=(--provider "$BS_PROVIDER"); fi
     local rrc=0
     "$SCRIPT_DIR/recon.sh" "${args[@]}" >/dev/null || rrc=$?
     log INFO "recon.sh exited $rrc"
+    if [ "$worker" = 1 ] && [ "$rrc" != 0 ]; then
+        if [ "$rrc" = 1 ]; then die 1 "worker recon blocked admission"; fi
+        die 2 "worker recon did not establish admission"
+    fi
     return 0
 }
 
@@ -687,7 +708,7 @@ run_apply() {
             vpn-proxy)
                 if [ "$BS_WORKER" = 1 ]; then
                     if "$CI_ROOT/vpn-proxy/scripts/install-worker-network.sh" --check --profile "$PROFILE_NAME" --quiet >/dev/null 2>&1; then
-                        log INFO "worker VPN peer is live-verified; network gate is satisfied"
+                        log INFO "worker VPN is live-verified; network gate is satisfied"
                     else
                         die 2 "worker network live check failed after stage completion"
                     fi
@@ -730,6 +751,11 @@ run_apply() {
 main() {
     trap_init
     parse_args "$@"
+    if [ "$BS_REQUIRE_READY" = 1 ] && [ "$CI_MODE" != check ]; then die 2 "--require-ready requires --check"; fi
+    if [ -n "$BS_STAGE" ] && [ -n "$BS_FROM" ]; then die 2 "--stage and --from are mutually exclusive"; fi
+    if [ -n "$BS_STAGE$BS_FROM" ]; then
+        stage_repo "$BS_STAGE$BS_FROM" >/dev/null || die 2 "unknown stage"
+    fi
     log_init "$CI_REPO" "$CI_SCRIPT"
 
     local rc=0

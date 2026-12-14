@@ -24,6 +24,7 @@
         "security.hardened",
         "secrets.escrow.ok",
         "vpn.ready",
+        "worker-network.ready",
         "proxy.ready",
         "backup.ready",
         "ent-infra.gitlab.installed",
@@ -32,6 +33,7 @@
         "ent-infra.wiki.installed",
         "ent-infra.site.installed",
         "ent-infra.observability.installed",
+        "ent-infra.worker-observability.installed",
         "agents.ready"
       ]
     },

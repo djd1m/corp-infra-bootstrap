@@ -24,7 +24,8 @@
       "description": "true only when --force-profile was used against sizing_verdict=inconclusive (INV-BS-2).",
       "type": "boolean"
     },
-    "node_role": { "type": "string", "enum": ["single", "git", "apps"] },
+    "node_role": { "type": "string", "enum": ["single", "git", "apps", "worker"] },
+    "worker_dedicated_host_attested": { "type": "boolean" },
     "domain": {
       "description": "Immutable corporate base domain supplied to the proxy and business-service installers.",
       "type": "string",

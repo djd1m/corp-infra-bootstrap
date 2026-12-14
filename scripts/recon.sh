@@ -213,7 +213,7 @@ for link in json.load(sys.stdin):
     if command -v ip >/dev/null 2>&1; then
         if ip -4 -o addr show scope global 2>/dev/null \
             | awk '{print $4}' \
-            | grep -q -v -E '^(10\.|127\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)'; then
+            | grep -v -E '^(10\.|127\.|169\.254\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.)' >/dev/null; then
             F_PUBLIC_IPV4_KNOWN=1
         fi
     fi

@@ -23,7 +23,7 @@ Runs, in order:
   bootstrap.sh --check
 
   --check           accepted for symmetry; doctor is always read-only
-  --profile <name>  passed through to sizing-check.sh
+  --profile <name>  passed through to sizing-check.sh and bootstrap.sh
   --quiet           log to file only; stdout is one result line
   --help / --version
 
@@ -75,7 +75,7 @@ main() {
     run_one "recon"        "$SCRIPT_DIR/recon.sh" --check
     run_one "sizing-check" "$SCRIPT_DIR/sizing-check.sh" --check "${pass_profile[@]+"${pass_profile[@]}"}"
     run_one "sync-lib"     "$SCRIPT_DIR/sync-lib.sh" --check
-    run_one "bootstrap"    "$SCRIPT_DIR/bootstrap.sh" --check
+    run_one "bootstrap"    "$SCRIPT_DIR/bootstrap.sh" --check "${pass_profile[@]}"
 
     printf '\n  %-16s %s\n' "CHECK" "VERDICT"
     printf '  %s\n' "-------------------------------------"

@@ -17,17 +17,19 @@ source "$SCRIPT_DIR/../lib/common.sh"
 CI_REPO="corp-infra-bootstrap"; CI_SCRIPT="$(basename "$0")"
 
 RECON_JSON_ONLY=0
+RECON_WORKER_CANDIDATE=0
 RECON_PROVIDER=""
 RECON_EXIT=0
 
 usage() {
     cat <<EOF
-Usage: recon.sh [--check] [--json] [--profile <name>] [--provider <id>] [--quiet]
+Usage: recon.sh [--worker-candidate] [--check] [--json] [--profile <name>] [--provider <id>] [--quiet]
 
 Collects environment facts and derives sizing judgments. Writes
 \$CI_STATE/recon/latest.json plus a copy in recon/history/<ts>.json.
 
   --check            validate the existing latest.json; zero writes
+  --worker-candidate read-only worker sizing recommendation as JSON, respects state
   --json             print JSON to stdout only; zero writes, no logging
   --profile <name>   assert a profile instead of the recommended one
   --provider <id>    override the provider heuristic (adminvps-ru, adminvps-eu,
@@ -52,6 +54,9 @@ EOF
 # shellcheck disable=SC2034
 ci_extra_arg() {
     case "$1" in
+        --worker-candidate)
+            RECON_JSON_ONLY=1; RECON_WORKER_CANDIDATE=1; CI_EXTRA_SHIFT=1
+            ;;
         --json)
             RECON_JSON_ONLY=1
             CI_EXTRA_SHIFT=1
@@ -175,6 +180,22 @@ collect_facts() {
     F_HOSTNAME="$(hostname 2>/dev/null || printf 'unknown')"
     F_FQDN="$(hostname -f 2>/dev/null || printf '%s' "$F_HOSTNAME")"
     [ -n "$F_FQDN" ] || F_FQDN="$F_HOSTNAME"
+    # Administrative UP is only a discovery hint. The network producer
+    # verifies route, reachability and listener policy for the selected VPN.
+    local tunnels
+    if tunnels="$(ip -j -d link show up 2>/dev/null | python3 -c '
+import json, sys
+for link in json.load(sys.stdin):
+    if link.get("linkinfo", {}).get("info_kind") in ("tun", "wireguard", "ovpn", "ovpn-dco", "xfrm"):
+        print(link["ifname"])
+' 2>/dev/null)"; then
+        local names=()
+        if [ -n "$tunnels" ]; then mapfile -t names <<< "$tunnels"; fi
+        F_TUNNELS="$(json_arr vpn_candidates string "${names[@]}")"
+    else
+        F_TUNNELS="$(json_kv vpn_candidates "" null)"
+        RECON_WARNINGS+=("VPN interface inventory unavailable")
+    fi
     F_IFACE=""
     F_MTU=""
     if command -v ip >/dev/null 2>&1; then
@@ -268,6 +289,7 @@ collect_facts() {
 
     # existing components
     F_COMPONENT_ITEMS=()
+    F_WORKER_CONFLICTS=()
     _probe_container gitlab corp-gitlab
     _probe_container caddy-public corp-caddy-public
     _probe_container caddy-internal corp-caddy-internal
@@ -310,12 +332,12 @@ collect_facts() {
 }
 
 _probe_container() {
-    local id="$1" name="$2" present=0 rc=0
-    container_healthy "$name" || rc=$?
-    case "$rc" in
-        0) present=1 ;;
-        *) present=0 ;;
-    esac
+    local id="$1" name="$2" present=0
+    # Stopped and unhealthy services still belong to another installation.
+    if docker --host unix:///var/run/docker.sock container inspect "$name" >/dev/null 2>&1; then
+        present=1
+        F_WORKER_CONFLICTS+=("$id")
+    fi
     F_COMPONENT_ITEMS+=("$(_component "$id" "docker inspect $name" "$present")")
 }
 
@@ -351,6 +373,9 @@ derive_judgments() {
         fi
     fi
 
+    case "$J_PROFILE_REQUESTED" in
+        ordinary-worker-v1|ordinary-worker-small-v1) J_PROFILE_RECOMMENDED="$J_PROFILE_REQUESTED" ;;
+    esac
     local effective="${J_PROFILE_REQUESTED:-$J_PROFILE_RECOMMENDED}"
     local dir file
     dir="$(_ci_profile_dir)"
@@ -471,6 +496,36 @@ derive_judgments() {
     return 0
 }
 
+# Only used for a read-only worker request. Reuse the same measured facts
+# and admission gates. Never change a recorded profile or default host role.
+worker_candidate() {
+    local chosen="" candidate
+    local -a warnings=("${RECON_WARNINGS[@]}")
+    if [ -e "$CI_STATE/state.json" ]; then
+        chosen="$(state_get profile)" || die 2 "cannot read enrolled profile"
+        case "$chosen" in
+            ordinary-worker-v1|ordinary-worker-small-v1) ;;
+            *) die 2 "existing enrollment is not an ordinary worker" ;;
+        esac
+    fi
+    for candidate in ordinary-worker-v1 ordinary-worker-small-v1; do
+        if [ -n "$chosen" ] && [ "$chosen" != "$candidate" ]; then continue; fi
+        CI_PROFILE="$candidate"
+        RECON_BLOCKERS=()
+        RECON_WARNINGS=("${warnings[@]}")
+        RECON_MEM_SHORT=0
+        derive_judgments
+        if [ "${#F_WORKER_CONFLICTS[@]}" -gt 0 ]; then
+            RECON_BLOCKERS+=("worker conflicts with installed services: ${F_WORKER_CONFLICTS[*]}")
+            RECON_EXIT=1
+            break
+        fi
+        if [ "$RECON_EXIT" -eq 0 ]; then return 0; fi
+    done
+    # Preserve the blockers and measured gates of the last evaluated profile.
+    J_PROFILE_RECOMMENDED=""
+}
+
 _gate_json() {
     printf '{%s, %s, %s, %s, %s}' \
         "$(json_kv name "$1")" \
@@ -553,6 +608,7 @@ emit_json() {
       $(json_kv hostname "$F_HOSTNAME"),
       $(json_kv fqdn "$F_FQDN"),
       ${iface_json},
+      ${F_TUNNELS},
       ${mtu_json},
       $(json_kv has_ipv6 "$(_bool "$F_HAS_IPV6")" bool),
       $(json_kv public_ipv4_known "$(_bool "$F_PUBLIC_IPV4_KNOWN")" bool)
@@ -701,6 +757,11 @@ main() {
     trap_init
     parse_args "$@"
 
+    if [ "$RECON_WORKER_CANDIDATE" = 1 ]; then
+        if [ "$CI_MODE" = check ] || [ -n "$CI_PROFILE" ] || [ "$CI_QUIET" = 1 ] || [ "$CI_YES" = 1 ]; then
+            die 2 "--worker-candidate is a standalone read-only sizing mode"
+        fi
+    fi
     RECON_BLOCKERS=()
     RECON_WARNINGS=()
     RECON_MEM_SHORT=0
@@ -729,7 +790,8 @@ main() {
     fi
 
     collect_facts
-    derive_judgments
+    if [ "$RECON_WORKER_CANDIDATE" = 1 ]; then worker_candidate
+    else derive_judgments; fi
 
     local payload
     payload="$(emit_json)"
